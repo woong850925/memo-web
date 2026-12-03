@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="위젯 메모">
+<meta name="theme-color" content="#1E1E1E">
+<title>위젯 메모</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: #111; color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+    font-size: 16px; -webkit-text-size-adjust: 100%;
+  }
+  /* 화면 전체 폭 사용 (PC 모니터 · 아이패드 가로/세로) */
+  #app {
+    width: 100%; min-height: 100%;
+    background: #111;
+    padding: env(safe-area-inset-top, 0px) max(14px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(14px, env(safe-area-inset-left, 0px));
+    display: flex; flex-direction: column;
+  }
+  .bar { display: flex; align-items: center; padding: 10px 0 6px; gap: 8px; }
+  .tabs { display: flex; gap: 4px; flex: 1; }
+  .tab {
+    border: 0; background: transparent; color: #888; font-size: 16px; font-weight: 600;
+    padding: 8px 16px; border-radius: 14px; cursor: pointer;
+  }
+  .tab.active { background: #333; color: #fff; }
+  .icon-btn {
+    border: 0; background: transparent; color: #fff; font-size: 22px; line-height: 1;
+    width: 40px; height: 40px; border-radius: 20px; cursor: pointer;
+  }
+  .icon-btn:hover, .tab:hover { background: #2B2B2B; }
+  .tab.active:hover { background: #333; }
+  #status { font-size: 12px; color: #888; min-height: 18px; padding: 0 4px 6px; }
+  #status.err { color: #FF6B6B; }
+  #list { flex: 1; padding-bottom: 24px; }
+  .empty { color: #777; text-align: center; padding: 48px 8px; }
+
+  /* memo 탭: 메모 하나가 네모 박스, 화면 폭에 맞춰 여러 열 */
+  .memo-grid { column-width: 320px; column-gap: 14px; }
+  .memo-card {
+    break-inside: avoid; background: #1E1E1E; border: 1px solid #2E2E2E; border-radius: 14px;
+    padding: 14px 16px; margin: 0 0 14px; cursor: pointer; line-height: 1.5;
+    white-space: pre-wrap; word-break: break-word; overflow: hidden;
+    display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical;
+  }
+  .memo-card:hover { background: #262626; }
+
+  /* check 탭: 날짜별 그룹이 네모 박스, 화면 폭에 맞춰 여러 열 */
+  .date-grid { column-width: 400px; column-gap: 14px; }
+  .date-block {
+    break-inside: avoid; background: #1E1E1E; border: 1px solid #2E2E2E; border-radius: 14px;
+    padding: 12px 16px 4px; margin: 0 0 14px;
+  }
+  .date-title {
+    font-size: 14px; font-weight: 700; color: #fff; padding: 0 0 10px; cursor: pointer;
+    display: inline-block;
+  }
+  .items { display: flex; flex-wrap: wrap; }
+  .chk {
+    display: inline-flex; align-items: center; gap: 6px; margin: 0 14px 10px 0;
+    cursor: pointer; font-size: 15px; user-select: none; -webkit-user-select: none;
+  }
+  .box {
+    width: 20px; height: 20px; border-radius: 6px; border: 2px solid #888;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 14px; font-weight: 700; color: #fff; flex: none;
+  }
+  .chk.done .box { background: #4CAF50; border-color: #4CAF50; }
+  .chk.done .lab { color: #888; text-decoration: line-through; }
+
+  /* 팝업 */
+  #overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.6);
+    display: flex; align-items: center; justify-content: center; padding: 12px; z-index: 10;
+  }
+  #overlay[hidden] { display: none; }
+  .popup {
+    background: #1E1E1E; border-radius: 16px; padding: 16px; width: 100%; max-width: 560px;
+    max-height: 90vh; max-height: 90dvh; overflow-y: auto; box-shadow: 0 8px 40px rgba(0,0,0,.6);
+  }
+  .popup input[type=text], .popup input[type=password], .popup textarea {
+    width: 100%; background: #2B2B2B; color: #fff; border: 0; border-radius: 12px;
+    padding: 12px; font: inherit; font-size: 16px; outline: none;
+  }
+  .popup textarea { resize: vertical; min-height: 96px; }
+  .popup ::placeholder { color: #777; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .row + .row, .popup textarea, .field + .field { margin-top: 8px; }
+  .wd { width: 52px; text-align: center; font-weight: 700; color: #99AABB; }
+  .wd.bad { color: #FF6B6B; }
+  input[type=date] {
+    background: #2B2B2B; color: #fff; border: 0; border-radius: 10px; padding: 8px; font: inherit; font-size: 14px;
+  }
+  .label { font-size: 12px; color: #888; margin-top: 12px; }
+  .info { font-size: 12px; color: #888; margin-top: 8px; white-space: pre-line; }
+  .ex-row { display: flex; align-items: center; }
+  .ex-row .t { flex: 1; padding: 8px 4px; font-size: 15px; word-break: break-word; }
+  .ex-row .t.done { color: #777; text-decoration: line-through; }
+  .ex-row .x { color: #FF6B6B; font-size: 22px; padding: 2px 14px; cursor: pointer; background: none; border: 0; }
+  .btns { display: flex; align-items: center; margin-top: 10px; gap: 4px; }
+  .btns .sp { flex: 1; }
+  .btn { background: none; border: 0; color: #fff; font: inherit; font-size: 15px; padding: 10px 14px; border-radius: 10px; cursor: pointer; }
+  .btn:hover { background: #2B2B2B; }
+  .btn.save { font-weight: 700; }
+  .btn.cancel { color: #BBB; }
+  .btn.danger { color: #FF6B6B; }
+  .hint { font-size: 12px; color: #888; margin-top: 8px; line-height: 1.5; }
+  h3 { margin: 0 0 12px; font-size: 16px; }
+
+  #toast {
+    position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+    background: #333; color: #fff; padding: 10px 16px; border-radius: 20px; font-size: 14px;
+    max-width: 90vw; z-index: 20; opacity: 0; pointer-events: none; transition: opacity .2s;
+  }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="bar">
+    <div class="tabs">
+      <button class="tab" id="tab-memo">memo</button>
+      <button class="tab" id="tab-check">check</button>
+    </div>
+    <button class="icon-btn" id="btn-sync" title="동기화 (↻)">↻</button>
+    <button class="icon-btn" id="btn-add" title="추가 (+)">+</button>
+    <button class="icon-btn" id="btn-set" title="저장소·토큰 설정" style="font-size:18px">⚙</button>
+  </div>
+  <div id="status"></div>
+  <main id="list"></main>
+</div>
+<div id="overlay" hidden></div>
+<div id="toast"></div>
+
+<script>
+'use strict';
+/* ====================================================================
+ * 위젯 메모 웹페이지 (PC · 아이폰 · 아이패드)
+ * 안드로이드 위젯과 같은 GitHub 비공개 저장소(memos.json / checks.json)를 읽고 쓴다.
+ * 병합·동기화 규칙은 안드로이드 앱(설계서 5절)과 동일하다.
+ * ==================================================================== */
+
+const MEMO_FILE = 'memos.json';
+const CHECK_FILE = 'checks.json';
+const TOMBSTONE_KEEP_MS = 60 * 24 * 3600 * 1000;
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const pad = n => String(n).padStart(2, '0');
+const $ = id => document.getElementById(id);
+
+/* ---------- 날짜 / 입력 ---------- */
+
+function normalizeDate(input, today) {
+  today = today || new Date();
+  const d = String(input == null ? '' : input).replace(/\D/g, '');
+  let y, m, day;
+  if (d.length === 4) { y = today.getFullYear(); m = +d.slice(0, 2); day = +d.slice(2, 4); }
+  else if (d.length === 6) { y = 2000 + (+d.slice(0, 2)); m = +d.slice(2, 4); day = +d.slice(4, 6); }
+  else if (d.length === 8) { y = +d.slice(0, 4); m = +d.slice(4, 6); day = +d.slice(6, 8); }
+  else return null;
+  if (y < 1000) return null;
+  const dt = new Date(y, m - 1, day);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== day) return null;
+  return pad(y % 100) + pad(m) + pad(day);
+}
+function toDate(s) { return new Date(2000 + (+s.slice(0, 2)), +s.slice(2, 4) - 1, +s.slice(4, 6)); }
+function weekday(s) { return s ? DOW[toDate(s).getDay()] : ''; }
+function dateTitle(s) { const w = weekday(s); return w ? s + ' ' + w : s; }
+function todayStr() { const n = new Date(); return pad(n.getFullYear() % 100) + pad(n.getMonth() + 1) + pad(n.getDate()); }
+function toIsoDate(s) { const d = toDate(s); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+/** 쉼표·줄바꿈으로 나누되 괄호 ( ) [ ] { } 안의 쉼표는 그대로 둔다: "태블릿(안드1,아이패드1)" → 1개.
+ *  줄바꿈은 괄호가 안 닫혀도 항상 구분자. */
+function splitInput(raw) {
+  const out = []; let cur = '', depth = 0;
+  for (const ch of String(raw)) {
+    if ('([{（［｛'.includes(ch)) { depth++; cur += ch; }
+    else if (')]}）］｝'.includes(ch)) { if (depth > 0) depth--; cur += ch; }
+    else if (ch === '\n' || ch === '\r') { out.push(cur); cur = ''; depth = 0; }
+    else if ((ch === ',' || ch === '，' || ch === '、') && depth === 0) { out.push(cur); cur = ''; }
+    else cur += ch;
+  }
+  out.push(cur);
+  return out.map(t => t.trim()).filter(Boolean);
+}
+function fmtTime(t) {
+  if (!t || t <= 0) return '기록 없음';
+  const d = new Date(t);
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+function uuid() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16);
+  });
+}
+
+/* ---------- JSON 파싱 / 직렬화 (안드로이드와 같은 형식) ---------- */
+
+function parseMemos(raw) {
+  const s = (raw || '').trim();
+  if (!s) return [];
+  const v = JSON.parse(s);
+  const arr = Array.isArray(v) ? v : (v.memos || []);
+  return arr.map(o => {
+    const id = String(o.id);
+    let updated = Number(o.updatedAt) || 0;
+    if (!updated) updated = Number(id) || 1;
+    let created = Number(o.createdAt) || 0;
+    if (!created) { const n = Number(id); created = n > 1e12 ? n : 0; }
+    return { id, text: o.text == null ? '' : String(o.text), updatedAt: updated, deleted: !!o.deleted, createdAt: created };
+  });
+}
+function serializeMemos(list) {
+  return JSON.stringify({
+    version: 1,
+    memos: list.map(m => ({ id: m.id, text: m.text, updatedAt: m.updatedAt, deleted: m.deleted, createdAt: m.createdAt }))
+  }, null, 2);
+}
+function parseChecks(raw) {
+  const s = (raw || '').trim();
+  if (!s) return [];
+  const v = JSON.parse(s);
+  const arr = Array.isArray(v) ? v : (v.items || []);
+  const out = [];
+  for (const o of arr) {
+    const date = normalizeDate(o.date == null ? '' : o.date);
+    if (!date) continue;
+    out.push({
+      id: String(o.id), text: o.text == null ? '' : String(o.text), date,
+      done: !!o.done, updatedAt: Number(o.updatedAt) || 1, deleted: !!o.deleted, createdAt: Number(o.createdAt) || 0
+    });
+  }
+  return out;
+}
+function serializeChecks(list) {
+  return JSON.stringify({
+    version: 1,
+    items: list.map(c => ({ id: c.id, text: c.text, date: c.date, done: c.done, updatedAt: c.updatedAt, deleted: c.deleted, createdAt: c.createdAt }))
+  }, null, 2);
+}
+
+/* ---------- 병합 (설계서 5절) ---------- */
+
+function earliest(x, y) { return x === 0 ? y : (y === 0 ? x : Math.min(x, y)); }
+
+function mergeMemos(a, b, now) {
+  now = now || Date.now();
+  const map = new Map();
+  for (const m of a.concat(b)) {
+    const cur = map.get(m.id);
+    if (!cur) { map.set(m.id, m); continue; }
+    const winner = m.updatedAt > cur.updatedAt ? m : cur;
+    map.set(m.id, Object.assign({}, winner, { createdAt: earliest(cur.createdAt, m.createdAt) }));
+  }
+  const cutoff = now - TOMBSTONE_KEEP_MS;
+  return [...map.values()].filter(m => !(m.deleted && m.updatedAt < cutoff)).sort((x, y) => y.updatedAt - x.updatedAt);
+}
+function cmpCheck(x, y) {
+  if (x.date !== y.date) return x.date < y.date ? -1 : 1;
+  if (x.createdAt !== y.createdAt) return x.createdAt - y.createdAt;
+  return x.id < y.id ? -1 : (x.id > y.id ? 1 : 0);
+}
+function mergeChecks(a, b, now) {
+  now = now || Date.now();
+  const map = new Map();
+  for (const m of a.concat(b)) {
+    const cur = map.get(m.id);
+    if (!cur) { map.set(m.id, m); continue; }
+    let winner;
+    if (m.updatedAt > cur.updatedAt) winner = m;
+    else if (m.updatedAt < cur.updatedAt) winner = cur;
+    else if (m.deleted !== cur.deleted) winner = m.deleted ? m : cur;   // 같은 시각이면 삭제 > 체크됨
+    else if (m.done !== cur.done) winner = m.done ? m : cur;
+    else winner = cur;
+    map.set(m.id, Object.assign({}, winner, { createdAt: earliest(cur.createdAt, m.createdAt) }));
+  }
+  const cutoff = now - TOMBSTONE_KEEP_MS;
+  return [...map.values()].filter(m => !(m.deleted && m.updatedAt < cutoff)).sort(cmpCheck);
+}
+function sameSet(a, b) {
+  if (a.length !== b.length) return false;
+  const key = l => l.map(o => JSON.stringify(o, Object.keys(o).sort())).sort().join('\n');
+  return key(a) === key(b);
+}
+
+/* ---------- 로컬 저장 ---------- */
+
+const ls = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* 저장 불가 환경이면 메모리로만 동작 */ } }
+};
+function loadList(key) {
+  const raw = ls.get(key);
+  if (!raw) return [];
+  try { const v = JSON.parse(raw); return Array.isArray(v) ? v : []; }
+  catch (e) { ls.set(key + '_corrupt_backup', raw); return []; }   // 깨진 데이터는 덮어쓰지 않고 보관
+}
+const state = {
+  memos: loadList('wm_memos'),
+  checks: loadList('wm_checks'),
+  tab: ls.get('wm_tab') === 'check' ? 'check' : 'memo',
+  repo: ls.get('wm_repo') || '',
+  token: ls.get('wm_token') || ''
+};
+function saveMemos() { ls.set('wm_memos', JSON.stringify(state.memos)); }
+function saveChecks() { ls.set('wm_checks', JSON.stringify(state.checks)); }
+function isConfigured() { return !!(state.repo && state.token); }
+
+/* ---------- 데이터 조작 ---------- */
+
+const Memos = {
+  active() { return state.memos.filter(m => !m.deleted).sort((a, b) => b.updatedAt - a.updatedAt); },
+  find(id) { return state.memos.find(m => m.id === id && !m.deleted); },
+  add(text) {
+    const now = Date.now();
+    state.memos.push({ id: uuid(), text, updatedAt: now, deleted: false, createdAt: now });
+    saveMemos();
+  },
+  update(id, text) {
+    const now = Date.now();
+    state.memos = state.memos.map(m => m.id === id ? Object.assign({}, m, { text, updatedAt: now }) : m);
+    saveMemos();
+  },
+  remove(id) {
+    const now = Date.now();
+    state.memos = state.memos.map(m => m.id === id ? Object.assign({}, m, { text: '', deleted: true, updatedAt: now }) : m);
+    saveMemos();
+  }
+};
+const Checks = {
+  visible() { return state.checks.filter(c => !c.deleted).sort(cmpCheck); },
+  itemsOf(date) { return Checks.visible().filter(c => c.date === date); },
+  addMany(date, raw) {
+    const texts = splitInput(raw);
+    if (!texts.length) return 0;
+    const now = Date.now();
+    texts.forEach((t, i) => state.checks.push({ id: uuid(), text: t, date, done: false, updatedAt: now, deleted: false, createdAt: now + i }));
+    saveChecks();
+    return texts.length;
+  },
+  toggle(id) {
+    const now = Date.now();
+    state.checks = state.checks.map(c => c.id === id ? Object.assign({}, c, { done: !c.done, updatedAt: now }) : c);
+    saveChecks();
+  },
+  remove(id) {
+    const now = Date.now();
+    state.checks = state.checks.map(c => c.id === id ? Object.assign({}, c, { text: '', deleted: true, updatedAt: now }) : c);
+    saveChecks();
+  },
+  removeDate(date) {
+    const now = Date.now();
+    state.checks = state.checks.map(c => (c.date === date && !c.deleted) ? Object.assign({}, c, { text: '', deleted: true, updatedAt: now }) : c);
+    saveChecks();
+  }
+};
+
+/* ---------- GitHub Contents API ---------- */
+
+function httpError(code) {
+  const msg = {
+    401: '토큰이 올바르지 않거나 만료되었습니다',
+    403: '권한 부족 또는 요청 제한 (토큰의 Contents 권한을 확인하세요)',
+    404: '저장소를 찾을 수 없습니다 (저장소 이름과 토큰 권한을 확인하세요)'
+  }[code] || ('GitHub 오류 ' + code);
+  return new Error(msg);
+}
+function ghHeaders(extra) {
+  return Object.assign({
+    'Authorization': 'Bearer ' + state.token,
+    'Accept': 'application/vnd.github+json',
+    'X-GitHub-Api-Version': '2022-11-28'
+  }, extra || {});
+}
+function b64ToUtf8(b64) {
+  const bin = atob(b64.replace(/\s/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder('utf-8').decode(bytes);
+}
+function utf8ToB64(text) {
+  const bytes = new TextEncoder().encode(text);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+async function repoExists() {
+  const r = await fetch('https://api.github.com/repos/' + state.repo, { headers: ghHeaders(), cache: 'no-store' });
+  if (r.status === 200) return true;
+  if (r.status === 404) return false;
+  throw httpError(r.status);
+}
+async function fetchRaw(file) {
+  const url = 'https://api.github.com/repos/' + state.repo + '/contents/' + file;
+  const r = await fetch(url, { headers: ghHeaders(), cache: 'no-store' });
+  if (r.status === 200) {
+    const o = await r.json();
+    let content = o.content ? b64ToUtf8(o.content) : null;
+    if (content === null || o.encoding === 'none') {   // 1MB 넘는 파일은 raw 로 다시 받는다
+      const r2 = await fetch(url, { headers: ghHeaders({ 'Accept': 'application/vnd.github.raw+json' }), cache: 'no-store' });
+      if (!r2.ok) throw httpError(r2.status);
+      content = await r2.text();
+    }
+    return { content, sha: o.sha };
+  }
+  if (r.status === 404) {
+    if (!(await repoExists())) throw httpError(404);
+    return { content: null, sha: null };      // 파일이 아직 없음
+  }
+  throw httpError(r.status);
+}
+/** 성공 true, 다른 기기가 먼저 수정해 충돌(409/422)이면 false */
+async function pushRaw(file, text, sha, message) {
+  const body = { message, content: utf8ToB64(text) };
+  if (sha) body.sha = sha;
+  const r = await fetch('https://api.github.com/repos/' + state.repo + '/contents/' + file, {
+    method: 'PUT',
+    headers: ghHeaders({ 'Content-Type': 'application/json; charset=utf-8' }),
+    body: JSON.stringify(body)
+  });
+  if (r.status === 200 || r.status === 201) return true;
+  if (r.status === 409 || r.status === 422) return false;
+  throw httpError(r.status);
+}
+
+/* ---------- 동기화 (설계서 5절) ---------- */
+
+async function syncOne(file, spec) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const remote = await fetchRaw(file);
+    const remoteList = remote.content == null ? [] : spec.parse(remote.content);
+    const merged = spec.merge(spec.getLocal(), remoteList);
+    const pushed = sameSet(merged, remoteList) ||
+      await pushRaw(file, spec.serialize(merged), remote.sha, spec.message);
+    if (pushed) {
+      spec.setLocal(spec.merge(spec.getLocal(), merged));   // 동기화 중 새로 입력한 내용 보호
+      return true;
+    }
+  }
+  return false;
+}
+const memoSpec = {
+  parse: parseMemos, merge: mergeMemos, serialize: serializeMemos, message: 'memo sync (web)',
+  getLocal: () => state.memos, setLocal: l => { state.memos = l; saveMemos(); }
+};
+const checkSpec = {
+  parse: parseChecks, merge: mergeChecks, serialize: serializeChecks, message: 'check sync (web)',
+  getLocal: () => state.checks, setLocal: l => { state.checks = l; saveChecks(); }
+};
+
+let syncing = null, syncAgain = false, lastSyncAt = 0, syncTimer = null;
+
+async function doSync() {
+  try {
+    const memoOk = await syncOne(MEMO_FILE, memoSpec);
+    const checkOk = await syncOne(CHECK_FILE, checkSpec);
+    if (memoOk && checkOk) { lastSyncAt = Date.now(); return { ok: true, message: '동기화 완료 ' + pad(new Date().getHours()) + ':' + pad(new Date().getMinutes()) }; }
+    return { ok: false, message: '다른 기기와 충돌해 실패했습니다. 다시 시도해 주세요' };
+  } catch (e) {
+    if (e instanceof TypeError) return { ok: false, message: '인터넷 연결을 확인하세요' };
+    return { ok: false, message: '동기화 실패: ' + (e.message || '알 수 없는 오류') };
+  }
+}
+async function sync(opts) {
+  opts = opts || {};
+  if (!isConfigured()) {
+    setStatus('⚙ 를 눌러 저장소와 토큰을 입력하세요', true);
+    if (opts.manual) openSettings();
+    return;
+  }
+  if (syncing) { syncAgain = true; return syncing; }
+  setStatus('동기화 중...', false);
+  syncing = doSync();
+  let res;
+  try { res = await syncing; } finally { syncing = null; }
+  setStatus(res.message, !res.ok);
+  render();
+  if (syncAgain) { syncAgain = false; sync(); }
+  return res;
+}
+/** 입력·체크 직후 잠깐 모아서 한 번에 업로드 */
+function scheduleSync() {
+  if (!isConfigured()) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => sync(), 600);
+}
+function autoSync(minGapMs) {
+  if (isConfigured() && Date.now() - lastSyncAt > minGapMs) sync();
+}
+
+/* ---------- 화면 ---------- */
+
+function setStatus(msg, isErr) {
+  const el = $('status');
+  el.textContent = msg;
+  el.className = isErr ? 'err' : '';
+}
+let toastTimer = null;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+}
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+function render() {
+  $('tab-memo').classList.toggle('active', state.tab === 'memo');
+  $('tab-check').classList.toggle('active', state.tab === 'check');
+  const list = $('list');
+  list.textContent = '';
+  if (state.tab === 'memo') renderMemos(list); else renderChecks(list);
+}
+function renderMemos(list) {
+  const memos = Memos.active();
+  if (!memos.length) { list.appendChild(el('div', 'empty', '메모가 없습니다. + 를 눌러 추가하세요')); return; }
+  const grid = el('div', 'memo-grid');
+  memos.forEach(m => {
+    const card = el('div', 'memo-card', m.text);
+    card.onclick = () => openMemoPopup(m.id);
+    grid.appendChild(card);
+  });
+  list.appendChild(grid);
+}
+function renderChecks(list) {
+  const items = Checks.visible();
+  if (!items.length) { list.appendChild(el('div', 'empty', '항목이 없습니다. + 를 눌러 추가하세요')); return; }
+  const groups = new Map();
+  items.forEach(c => { if (!groups.has(c.date)) groups.set(c.date, []); groups.get(c.date).push(c); });
+  const grid = el('div', 'date-grid');
+  list.appendChild(grid);
+  [...groups.keys()].sort().forEach(date => {
+    const block = el('div', 'date-block');
+    const title = el('div', 'date-title', dateTitle(date));
+    title.onclick = () => openCheckPopup(date);
+    block.appendChild(title);
+    const wrap = el('div', 'items');
+    groups.get(date).forEach(c => {
+      const chip = el('div', 'chk' + (c.done ? ' done' : ''));
+      chip.appendChild(el('span', 'box', c.done ? '✓' : ''));
+      chip.appendChild(el('span', 'lab', c.text));
+      chip.onclick = () => { Checks.toggle(c.id); render(); scheduleSync(); };
+      wrap.appendChild(chip);
+    });
+    block.appendChild(wrap);
+    grid.appendChild(block);
+  });
+}
+
+function setTab(tab) {
+  if (state.tab === tab) return;
+  state.tab = tab;
+  ls.set('wm_tab', tab);
+  render();
+  autoSync(5000);   // 탭을 바꿀 때 최신 내용 확인
+}
+
+/* ---------- 팝업 공통 ---------- */
+
+let popup = null;   // { save, close }
+function showPopup(node, handlers) {
+  const ov = $('overlay');
+  ov.textContent = '';
+  node.classList.add('popup');
+  ov.appendChild(node);
+  ov.hidden = false;
+  popup = handlers;
+}
+function closePopup() {
+  const cb = popup && popup.onClose;
+  $('overlay').hidden = true;
+  $('overlay').textContent = '';
+  popup = null;
+  if (cb) cb();
+}
+document.addEventListener('keydown', e => {
+  if (!popup) return;
+  if (e.key === 'Escape') { e.preventDefault(); closePopup(); }
+  else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && popup.save) { e.preventDefault(); popup.save(); }
+});
+
+function btn(label, cls, onclick) {
+  const b = el('button', 'btn ' + (cls || ''), label);
+  b.type = 'button';
+  b.onclick = onclick;
+  return b;
+}
+
+/* ---------- memo 팝업 ---------- */
+
+function openMemoPopup(id) {
+  const memo = id ? Memos.find(id) : null;
+  const box = el('div');
+  const ta = el('textarea');
+  ta.placeholder = '메모를 입력하세요';
+  ta.style.minHeight = '140px';
+  if (memo) ta.value = memo.text;
+  box.appendChild(ta);
+  if (memo) box.appendChild(el('div', 'info', '최초 작성  ' + fmtTime(memo.createdAt) + '\n마지막 수정  ' + fmtTime(memo.updatedAt)));
+
+  const save = () => {
+    const text = ta.value.trim();
+    if (text) {
+      if (memo) Memos.update(memo.id, text); else Memos.add(text);
+      closePopup(); render(); scheduleSync();
+    } else closePopup();
+  };
+  const btns = el('div', 'btns');
+  if (memo) btns.appendChild(btn('삭제', 'danger', () => {
+    if (!confirm('이 메모를 삭제할까요?')) return;
+    Memos.remove(memo.id); closePopup(); render(); scheduleSync();
+  }));
+  btns.appendChild(el('div', 'sp'));
+  btns.appendChild(btn('취소', 'cancel', closePopup));
+  btns.appendChild(btn('저장', 'save', save));
+  box.appendChild(btns);
+  showPopup(box, { save });
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+
+/* ---------- check 팝업 (날짜·요일 자동, 쉼표 입력, 삭제란) ---------- */
+
+function openCheckPopup(startDate) {
+  let current = null;       // 날짜칸이 가리키는 yymmdd (잘못된 입력이면 null)
+  let dirty = false;
+  const box = el('div');
+
+  const r1 = el('div', 'row');
+  const dateIn = el('input'); dateIn.type = 'text'; dateIn.inputMode = 'decimal';
+  dateIn.placeholder = '날짜 (261203)'; dateIn.autocomplete = 'off';
+  const wd = el('div', 'wd');
+  const cal = el('input'); cal.type = 'date';
+  r1.append(dateIn, wd, cal);
+  box.appendChild(r1);
+
+  const ta = el('textarea');
+  ta.placeholder = '항목 입력 (쉼표 또는 줄바꿈으로 여러 개)\n예) 정장, 구두, 지갑';
+  box.appendChild(ta);
+
+  const label = el('div', 'label', '이 날짜의 항목 (× 를 누르면 삭제)');
+  const existing = el('div');
+  const delDate = btn('날짜 전체 삭제', 'danger', () => {
+    if (!current) return;
+    if (!confirm(dateTitle(current) + ' 의 항목을 모두 삭제할까요?')) return;
+    Checks.removeDate(current); dirty = true; render(); refresh();
+  });
+  box.append(label, existing, delDate);
+
+  function refresh() {
+    existing.textContent = '';
+    const items = current ? Checks.itemsOf(current) : [];
+    label.style.display = items.length ? '' : 'none';
+    delDate.style.display = items.length ? '' : 'none';
+    items.forEach(c => {
+      const row = el('div', 'ex-row');
+      row.appendChild(el('div', 't' + (c.done ? ' done' : ''), c.text));
+      const x = el('button', 'x', '×'); x.type = 'button';
+      x.onclick = () => { Checks.remove(c.id); dirty = true; render(); refresh(); };
+      row.appendChild(x);
+      existing.appendChild(row);
+    });
+  }
+  function onDate() {
+    current = normalizeDate(dateIn.value);
+    wd.textContent = current ? weekday(current) : '?';
+    wd.classList.toggle('bad', !current);
+    if (current) cal.value = toIsoDate(current);
+    refresh();
+  }
+  dateIn.addEventListener('input', onDate);
+  cal.addEventListener('change', () => {
+    if (!cal.value) return;
+    const [y, m, d] = cal.value.split('-');
+    dateIn.value = y.slice(2) + m + d;
+    onDate();
+  });
+
+  const save = () => {
+    if (!current) { toast('존재하지 않는 날짜입니다. 날짜를 확인하세요'); return; }
+    if (splitInput(ta.value).length) { Checks.addMany(current, ta.value); dirty = true; render(); }
+    closePopup();
+  };
+  const btns = el('div', 'btns');
+  btns.appendChild(el('div', 'sp'));
+  btns.appendChild(btn('닫기', 'cancel', closePopup));
+  btns.appendChild(btn('저장', 'save', save));
+  box.appendChild(btns);
+
+  dateIn.value = (startDate && normalizeDate(startDate)) || todayStr();
+  onDate();
+  showPopup(box, { save, onClose: () => { if (dirty) scheduleSync(); } });
+  ta.focus();
+}
+
+/* ---------- 설정 팝업 ---------- */
+
+function cleanRepo(v) {
+  return v.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
+}
+function openSettings() {
+  const box = el('div');
+  box.appendChild(el('h3', null, '저장소 · 토큰 설정'));
+  const f1 = el('div', 'field');
+  const repo = el('input'); repo.type = 'text'; repo.placeholder = '내아이디/저장소이름'; repo.value = state.repo;
+  repo.autocomplete = 'off'; repo.autocapitalize = 'off'; repo.spellcheck = false;
+  f1.appendChild(repo);
+  const f2 = el('div', 'field');
+  const tok = el('input'); tok.type = 'password'; tok.placeholder = '토큰 (Personal Access Token)'; tok.value = state.token;
+  tok.autocomplete = 'off'; tok.autocapitalize = 'off';
+  f2.appendChild(tok);
+  box.append(f1, f2);
+  box.appendChild(el('div', 'hint',
+    '안드로이드 앱에 넣은 것과 같은 저장소 이름·토큰을 입력하세요.\n' +
+    '입력한 값은 이 기기의 이 브라우저에만 저장되고, GitHub 외에는 어디로도 보내지 않습니다.\n' +
+    '아이폰 "홈 화면에 추가"로 만든 앱은 사파리와 저장 공간이 따로라서, 거기서도 한 번 더 입력해야 합니다.'));
+  box.lastChild.style.whiteSpace = 'pre-line';
+
+  const save = () => {
+    state.repo = cleanRepo(repo.value);
+    state.token = tok.value.trim();
+    ls.set('wm_repo', state.repo);
+    ls.set('wm_token', state.token);
+    closePopup();
+    if (isConfigured()) sync({ manual: true }); else setStatus('⚙ 를 눌러 저장소와 토큰을 입력하세요', true);
+  };
+  const btns = el('div', 'btns');
+  if (isConfigured()) btns.appendChild(btn('연결 해제', 'danger', () => {
+    if (!confirm('이 기기에 저장된 저장소·토큰을 지울까요? (메모·체크 데이터는 그대로 남습니다)')) return;
+    state.repo = ''; state.token = ''; ls.set('wm_repo', ''); ls.set('wm_token', '');
+    closePopup(); setStatus('연결이 해제되었습니다', false);
+  }));
+  btns.appendChild(el('div', 'sp'));
+  btns.appendChild(btn('취소', 'cancel', closePopup));
+  btns.appendChild(btn('저장', 'save', save));
+  box.appendChild(btns);
+  showPopup(box, { save });
+  (state.repo ? tok : repo).focus();
+}
+
+/* ---------- 시작 ---------- */
+
+$('tab-memo').onclick = () => setTab('memo');
+$('tab-check').onclick = () => setTab('check');
+$('btn-sync').onclick = () => sync({ manual: true });
+$('btn-add').onclick = () => { if (state.tab === 'check') openCheckPopup(); else openMemoPopup(); };
+$('btn-set').onclick = openSettings;
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoSync(30000); });
+
+// 홈 화면 아이콘 (아이폰/아이패드)
+(function () {
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 180;
+    const x = c.getContext('2d');
+    x.fillStyle = '#1E1E1E'; x.fillRect(0, 0, 180, 180);
+    x.fillStyle = '#7FD48A'; x.font = 'bold 110px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText('✓', 90, 96);
+    const url = c.toDataURL('image/png');
+    ['apple-touch-icon', 'icon'].forEach(rel => {
+      const l = document.createElement('link'); l.rel = rel; l.href = url; document.head.appendChild(l);
+    });
+  } catch (e) { /* 아이콘은 없어도 동작에 지장 없음 */ }
+})();
+
+render();
+if (isConfigured()) sync(); else { setStatus('⚙ 를 눌러 저장소와 토큰을 입력하세요', true); openSettings(); }
+</script>
+</body>
+</html>
